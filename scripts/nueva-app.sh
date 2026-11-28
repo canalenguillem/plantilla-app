@@ -126,7 +126,8 @@ sed -i "1s/.*/# $BONITO/" README.md
 sed -i "s/^Esta es la plantilla.*$/Esta app ($BONITO) salio de la plantilla enguillem\/plantilla-app./" CLAUDE.md
 git add -A
 git commit -qm "$BONITO: nombre, paquete Android y dominio"
-git push -q
+SUBIDO=1
+git push -q -u origin main 2>/dev/null || SUBIDO=0
 
 # --- 5. Tests y arranque ---
 paso "tests..."
