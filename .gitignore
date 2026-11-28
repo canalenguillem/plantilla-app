@@ -1,0 +1,30 @@
+# Entorno: nunca se sube
+.env
+*.env
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+*.local
+*.tsbuildinfo
+
+# Copias de seguridad: llevan el .env y los datos
+backups/
+
+# Editores / SO
+.DS_Store
+.idea/
+.vscode/
+
+# Credenciales de Google Cloud descargadas
+client_secret_*.json
+
+# El apk de la app Android se compila y se sirve desde la web, no va en git
+frontend/public/app/

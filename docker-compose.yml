@@ -1,0 +1,62 @@
+# PRODUCCION. Desarrollo: scripts/dev.sh (añade docker-compose.dev.yml encima).
+# Solo se publica un puerto, el del frontend (APP_PORT): su nginx sirve la web y
+# pasa /api al backend. La base de datos y el backend no salen del contenedor.
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}
+      MARIADB_DATABASE: ${MARIADB_DATABASE}
+      MARIADB_USER: ${MARIADB_USER}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD}
+    volumes:
+      - db_data:/var/lib/mysql
+      # Crea la base de datos de los tests la primera vez
+      - ./docker/mariadb/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 1g
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_HOST: db
+    volumes:
+      # Ficheros que suba la app (si los hay)
+      - datos:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 1g
+
+  frontend:
+    build:
+      context: ./frontend
+      target: prod
+      args:
+        VITE_APP_NOMBRE: ${APP_NOMBRE}
+    restart: unless-stopped
+    ports:
+      # 0.0.0.0: el proxy de casa (nginxServer, 192.168.1.25) llega por la LAN
+      - "${APP_PORT}:80"
+    depends_on:
+      - backend
+    mem_limit: 256m
+
+networks:
+  default:
+    ipam:
+      config:
+        # Subred fija por proyecto: Docker ha agotado sus rangos automaticos en
+        # este servidor. Una distinta para cada app (scripts/nueva-app.sh la elige)
+        - subnet: ${APP_SUBNET}
+
+volumes:
+  db_data:
+  datos:
