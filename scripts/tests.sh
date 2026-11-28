@@ -8,4 +8,4 @@ leer_env
 docker compose up -d --wait db >/dev/null
 # El codigo montado: se prueba lo que hay en disco, no lo de la ultima imagen
 exec docker compose run --rm --no-deps -T -v "$RAIZ/backend:/app" --entrypoint "" backend \
-  pytest -q -p no:warnings "$@"
+  pytest -q -p no:warnings -p no:cacheprovider "$@"
