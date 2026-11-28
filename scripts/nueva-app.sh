@@ -123,7 +123,7 @@ sed -i "s|^apiBase=.*|apiBase=https://$NOMBRE.$ZONA/api|" android/gradle.propert
 ./android/renombrar.sh "$PAQUETE" "$BONITO" >/dev/null
 # La primera linea del CLAUDE.md y del README dicen que app es
 sed -i "1s/.*/# $BONITO/" README.md
-sed -i "s/^Esta es la plantilla.*$/Esta app ($BONITO) salio de la plantilla enguillem\/plantilla-app./" CLAUDE.md
+sed -i "s#^Esta es la plantilla.*\$#Esta app ($BONITO) salio de la plantilla $PLANTILLA.#" CLAUDE.md
 git add -A
 git commit -qm "$BONITO: nombre, paquete Android y dominio"
 SUBIDO=1
