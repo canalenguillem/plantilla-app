@@ -34,8 +34,8 @@ done
 BONITO="${BONITO:-$NOMBRE}"
 DESTINO="$CODIGO/$NOMBRE"
 [ -e "$DESTINO" ] && fallo "ya existe $DESTINO"
-command -v gh >/dev/null || fallo "falta gh (GitHub CLI)"
-gh auth status >/dev/null 2>&1 || fallo "gh no tiene sesion: gh auth login"
+DUENO="${PLANTILLA%%/*}"
+REMOTO="git@github.com:$DUENO/$NOMBRE.git"
 if [ "$PUBLICAR" -eq 1 ]; then
   [ -f "$HOME/.config/dnstools/credenciales" ] || fallo "falta ~/.config/dnstools/credenciales (o usa --sin-publicar)"
   if getent hosts "$NOMBRE.$ZONA" >/dev/null 2>&1; then fallo "$NOMBRE.$ZONA ya existe en el DNS"; fi
@@ -44,14 +44,25 @@ fi
 # --- 1. Repositorio ---
 paso "creando el repositorio privado desde $PLANTILLA..."
 cd "$CODIGO"
-gh repo create "$NOMBRE" --private --template "$PLANTILLA" --clone >/dev/null
-# GitHub tarda unos segundos en copiar la plantilla: el clon puede llegar vacio
-for _ in $(seq 1 10); do
-  [ -f "$DESTINO/docker-compose.yml" ] && break
-  sleep 3
-  git -C "$DESTINO" pull -q origin main 2>/dev/null || true
-done
-[ -f "$DESTINO/docker-compose.yml" ] || fallo "el repositorio se ha creado pero sigue vacio; prueba: cd $DESTINO && git pull"
+if command -v gh >/dev/null && gh repo create "$NOMBRE" --private --template "$PLANTILLA" --clone >/dev/null 2>&1; then
+  # GitHub tarda unos segundos en copiar la plantilla: el clon puede llegar vacio
+  for _ in $(seq 1 10); do
+    [ -f "$DESTINO/docker-compose.yml" ] && break
+    sleep 3
+    git -C "$DESTINO" pull -q origin main 2>/dev/null || true
+  done
+  [ -f "$DESTINO/docker-compose.yml" ] || fallo "el repositorio se ha creado pero sigue vacio; prueba: cd $DESTINO && git pull"
+else
+  # Sin permiso para crear repos (token de grano fino): se copia la plantilla
+  # por SSH con la historia limpia y el repo vacio se crea a mano en GitHub
+  echo "[nueva-app] gh no puede crear el repo: copio la plantilla y el repo lo creas tu"
+  git clone -q --depth 1 "git@github.com:$PLANTILLA.git" "$DESTINO"
+  rm -rf -- "${DESTINO:?}/.git"
+  git -C "$DESTINO" init -q -b main
+  git -C "$DESTINO" add -A
+  git -C "$DESTINO" commit -qm "Desde la plantilla $PLANTILLA"
+  git -C "$DESTINO" remote add origin "$REMOTO"
+fi
 cd "$DESTINO"
 
 # --- 2. Puerto y subred libres ---
@@ -137,8 +148,16 @@ cat <<FIN
 
 [nueva-app] lista: $URL
   carpeta:    $DESTINO
-  repo:       https://github.com/$(gh api user -q .login)/$NOMBRE (privado)
+  repo:       https://github.com/$DUENO/$NOMBRE (privado)
   entrar:     admin, con la contraseña de ADMIN_PASSWORD en $DESTINO/.env
   android:    paquete $PAQUETE (cd android && ./crear-clave.sh && ./compilar.sh assembleRelease)
   google:     para entrar con Google, crea un cliente OAuth con el origen $URL y pon GOOGLE_CLIENT_ID en .env
 FIN
+if [ "$SUBIDO" -eq 0 ]; then
+  cat <<AVISO
+
+[nueva-app] FALTA el repo en GitHub: crealo vacio y privado con el nombre
+  $NOMBRE en https://github.com/new (sin README) y despues:
+  cd $DESTINO && git push -u origin main
+AVISO
+fi
