@@ -38,9 +38,17 @@ export function guardarSesion(s: Sesion | null): void {
 // Si varias peticiones caducan a la vez, todas esperan a la misma renovacion
 let renovando: Promise<boolean> | null = null
 
+/** Las pestanas renuevan de una en una: todas comparten la cookie, y si dos
+ *  mandan la misma a la vez solo una gana. Con el cerrojo, la segunda espera y
+ *  sale ya con la cookie nueva. */
+async function enExclusiva<T>(fn: () => Promise<T>): Promise<T> {
+  if (!('locks' in navigator)) return fn()
+  return await navigator.locks.request('renovar-sesion', fn)
+}
+
 /** Pide un token nuevo con la cookie. false si no hay sesion. */
 export function renovar(): Promise<boolean> {
-  renovando ??= fetch(`${API}/auth/refresh`, { method: 'POST', credentials: 'same-origin' })
+  renovando ??= enExclusiva(() => fetch(`${API}/auth/refresh`, { method: 'POST', credentials: 'same-origin' }))
     .then(async (r) => {
       if (!r.ok) {
         guardarSesion(null)

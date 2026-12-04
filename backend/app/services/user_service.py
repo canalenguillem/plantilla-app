@@ -8,7 +8,7 @@ import re
 import secrets
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -135,6 +135,11 @@ def change_password(db: Session, user: User, new_password: str) -> None:
 
 
 def issue_refresh_token(db: Session, user: User) -> str:
+    # Cada sesion nueva barre las caducadas del usuario: si no, la tabla crece
+    # sin fin (uno por renovacion, cada 15 minutos de uso)
+    db.execute(
+        delete(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.expires_at < utcnow())
+    )
     raw, token_hash = generate_refresh_token()
     db.add(
         RefreshToken(

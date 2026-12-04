@@ -10,6 +10,8 @@ X-Cliente: app, el token de renovacion va tambien en la respuesta, y lo
 devuelven en el cuerpo de /refresh y /logout.
 """
 
+from datetime import timedelta
+
 from fastapi import APIRouter, Cookie, HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 
@@ -29,6 +31,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 COOKIE = "refresh"
 # El navegador ve la API en /api/...: la cookie solo viaja a lo de sesion
 COOKIE_PATH = "/api/auth"
+# Un token rotado hace menos de esto no cuenta como robo: varias pestanas que
+# se abren a la vez mandan la misma cookie, y solo la primera la rota
+GRACIA_REUSO = timedelta(seconds=10)
 
 INVALID_CREDENTIALS = HTTPException(
     status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuario o contraseña incorrectos."
@@ -134,6 +139,10 @@ def refresh(
         _cerrar(response)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sesión no válida.")
     if not token.is_usable():
+        if token.revoked_at is not None and utcnow() - token.revoked_at < GRACIA_REUSO:
+            # Carrera entre pestanas: esta pierde, pero no se cierra nada. Sin
+            # borrar la cookie, que el navegador ya tiene la nueva
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sesión no válida.")
         # Reutilizar un token ya rotado huele a robo: se cierran todas sus sesiones
         user_service.revoke_all_refresh_tokens(db, token.user)
         db.commit()

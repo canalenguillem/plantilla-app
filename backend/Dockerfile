@@ -19,5 +19,7 @@ RUN chmod +x /app/docker-entrypoint.sh
 
 EXPOSE 8000
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
-# Produccion: un solo worker (el limite de intentos de login vive en memoria)
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# Produccion: un solo worker (el limite de intentos de login vive en memoria).
+# Sin proxy-headers: la IP del socket no debe salir de X-Forwarded-For, que
+# manda el cliente; la IP real la saca app/core/net.py.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

@@ -1,8 +1,24 @@
 """Entrar, la cookie de sesion, renovar, salir y el limite de intentos."""
 
-from fastapi.testclient import TestClient
+from datetime import timedelta
 
-from tests.conftest import ADMIN_PASSWORD, USER_PASSWORD, auth_headers, login
+from fastapi.testclient import TestClient
+from sqlalchemy import select, update
+
+from app.core.security import hash_refresh_token
+from app.core.time import utcnow
+from app.models.refresh_token import RefreshToken
+from tests.conftest import ADMIN_PASSWORD, USER_PASSWORD, TestingSessionLocal, auth_headers, login
+
+
+def _rotado_hace(cookie: str, segundos: int) -> None:
+    with TestingSessionLocal() as s:
+        s.execute(
+            update(RefreshToken)
+            .where(RefreshToken.token_hash == hash_refresh_token(cookie))
+            .values(revoked_at=utcnow() - timedelta(seconds=segundos))
+        )
+        s.commit()
 
 
 def test_entrar_deja_la_sesion_en_una_cookie_httponly(client: TestClient, normal_user) -> None:
@@ -31,11 +47,35 @@ def test_renovar_con_la_cookie_y_la_vieja_ya_no_vale(client: TestClient, normal_
     assert r.status_code == 200
     nueva = client.cookies.get("refresh")
     assert nueva and nueva != vieja
-    # Reutilizar la rotada huele a robo: se cierran todas las sesiones
+    # Reutilizar la rotada (pasada la gracia) huele a robo: se cierran todas
+    _rotado_hace(vieja, 60)
     client.cookies.set("refresh", vieja, path="/api/auth")
     assert client.post("/auth/refresh").status_code == 401
     client.cookies.set("refresh", nueva, path="/api/auth")
     assert client.post("/auth/refresh").status_code == 401
+
+
+def test_dos_pestanas_a_la_vez_no_cierran_la_sesion(client: TestClient, normal_user) -> None:
+    login(client, "pepe", USER_PASSWORD)
+    vieja = client.cookies.get("refresh")
+    assert client.post("/auth/refresh").status_code == 200
+    nueva = client.cookies.get("refresh")
+    # La otra pestana llega con la misma cookie un instante despues: pierde,
+    # pero la sesion de la primera sigue viva
+    client.cookies.set("refresh", vieja, path="/api/auth")
+    assert client.post("/auth/refresh").status_code == 401
+    client.cookies.set("refresh", nueva, path="/api/auth")
+    assert client.post("/auth/refresh").status_code == 200
+
+
+def test_entrar_barre_los_refresh_caducados(client: TestClient, normal_user) -> None:
+    login(client, "pepe", USER_PASSWORD)
+    with TestingSessionLocal() as s:
+        s.execute(update(RefreshToken).values(expires_at=utcnow() - timedelta(days=1)))
+        s.commit()
+    login(client, "pepe", USER_PASSWORD)
+    with TestingSessionLocal() as s:
+        assert len(list(s.scalars(select(RefreshToken)))) == 1
 
 
 def test_las_apps_reciben_el_refresh_en_el_cuerpo(client: TestClient, normal_user) -> None:
