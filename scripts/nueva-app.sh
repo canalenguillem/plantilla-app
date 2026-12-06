@@ -33,7 +33,7 @@ done
 [[ "$NOMBRE" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || fallo "el nombre va en minusculas, con letras, numeros y guiones (sera el subdominio y el repo)"
 BONITO="${BONITO:-$NOMBRE}"
 DESTINO="$CODIGO/$NOMBRE"
-[ -e "$DESTINO" ] && fallo "ya existe $DESTINO"
+[ -e "$DESTINO" ] && fallo "ya existe $DESTINO (si es de un intento que fallo, borrala: rm -rf $DESTINO)"
 DUENO="${PLANTILLA%%/*}"
 REMOTO="git@github.com:$DUENO/$NOMBRE.git"
 if [ "$PUBLICAR" -eq 1 ]; then
@@ -44,14 +44,31 @@ fi
 # --- 1. Repositorio ---
 paso "creando el repositorio privado desde $PLANTILLA..."
 cd "$CODIGO"
-if command -v gh >/dev/null && gh repo create "$NOMBRE" --private --template "$PLANTILLA" --clone >/dev/null 2>&1; then
+# Crear y clonar van por separado: si gh crea el repo pero el clon le falla,
+# no queda una carpeta a medias, y se puede relanzar con el repo ya creado
+EN_GITHUB=0
+if command -v gh >/dev/null; then
+  if ERROR_GH=$(gh repo create "$DUENO/$NOMBRE" --private --template "$PLANTILLA" 2>&1); then
+    EN_GITHUB=1
+  elif gh repo view "$DUENO/$NOMBRE" >/dev/null 2>&1; then
+    # Ya existe (un intento anterior que fallo despues de crearlo). Solo se
+    # aprovecha si esta recien sacado de la plantilla: nunca uno con trabajo
+    COMMITS=$(gh api "repos/$DUENO/$NOMBRE/commits?per_page=3" --jq length 2>/dev/null || echo 0)
+    [ "$COMMITS" -le 2 ] || fallo "ya existe el repo $DUENO/$NOMBRE en GitHub y tiene trabajo: elige otro nombre"
+    echo "[nueva-app] el repo $DUENO/$NOMBRE ya existe (de un intento anterior): lo aprovecho"
+    EN_GITHUB=1
+  else
+    echo "[nueva-app] gh: $(echo "$ERROR_GH" | tail -1)"
+  fi
+fi
+if [ "$EN_GITHUB" -eq 1 ]; then
   # GitHub tarda unos segundos en copiar la plantilla: el clon puede llegar vacio
   for _ in $(seq 1 10); do
-    [ -f "$DESTINO/docker-compose.yml" ] && break
+    rm -rf -- "${DESTINO:?}"
+    git clone -q "$REMOTO" "$DESTINO" 2>/dev/null && [ -f "$DESTINO/docker-compose.yml" ] && break
     sleep 3
-    git -C "$DESTINO" pull -q origin main 2>/dev/null || true
   done
-  [ -f "$DESTINO/docker-compose.yml" ] || fallo "el repositorio se ha creado pero sigue vacio; prueba: cd $DESTINO && git pull"
+  [ -f "$DESTINO/docker-compose.yml" ] || fallo "el repo $DUENO/$NOMBRE existe pero no se puede clonar o sigue vacio; prueba: git clone $REMOTO"
 else
   # Sin permiso para crear repos (token de grano fino): se copia la plantilla
   # por SSH con la historia limpia y el repo vacio se crea a mano en GitHub
